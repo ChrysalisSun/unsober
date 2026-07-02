@@ -43,7 +43,9 @@
 | 内容生产 | LLM API（OpenAI / Claude / DeepSeek） | 文案生成、选题 |
 | 配图/视频 | 待定（DALL-E / SD / TTS / FFmpeg） | 后续按需引入 |
 | 调度 | APScheduler / Celery | 定时发布任务 |
-| 包管理 | pip + venv | 虚拟环境隔离 |
+| 数据 | SQLite + SQLAlchemy | 发布记录、审核队列、重试队列持久化 |
+| 包管理 | pip + venv（pyproject.toml 统一声明依赖） | 虚拟环境隔离 |
+| 质量工具 | ruff + mypy + pytest（配置集中在 pyproject.toml） | 风格/类型/测试 |
 
 ---
 
@@ -52,16 +54,22 @@
 ```
 unsober/
 ├── src/
+│   ├── api/             # API 入口层（FastAPI 路由、审核 Web 界面挂载点）
 │   ├── production/      # 内容生产层（选题、文案、配图、视频生成）
 │   ├── publishing/      # 发布层（Playwright 自动化，复用开源方案）
+│   │   └── vendors/     # 引入的开源 uploader（vendor 方式集成）
 │   ├── scheduling/      # 调度层（定时任务、发布队列）
-│   ├── review/          # 审核层（人工审核卡点）
-│   └── common/          # 公共模块（配置、日志、安全工具）
+│   ├── review/          # 审核层（人工审核卡点：审核队列 + FastAPI 页面/CLI）
+│   ├── storage/         # 数据层（SQLite + SQLAlchemy：发布记录、审核/重试队列）
+│   └── common/          # 公共模块（配置、日志、安全工具、共享数据模型与层间接口）
+├── scripts/             # 辅助脚本（如扫码登录刷新 Cookie）
 ├── cookies/             # Cookie 存储（gitignore，不入库）
-├── content/             # 生成内容存储（图文素材、视频文件）
+├── content/             # 生成内容存储（gitignore，仅提交 .gitkeep；按日期+平台分文件夹）
+├── logs/                # 日志落盘（gitignore，仅提交 .gitkeep）
 ├── docs/
 │   └── governance/      # 治理文件（FORBIDDEN_ACTIONS / USAGE_GUIDE）
-├── tests/               # 测试
+├── tests/               # 测试（目录结构镜像 src/，发布层用 mock 不触真实平台）
+├── pyproject.toml       # 依赖声明 + ruff/mypy/pytest 配置（single source）
 ├── .env                 # 环境变量（gitignore）
 ├── .env.example         # 环境变量模板（可入库）
 └── venv/                # 虚拟环境（gitignore）
@@ -72,6 +80,9 @@ unsober/
 - **发布层复用开源**：优先集成 `social-auto-upload` / `PostFlow` 等成熟项目，不重写平台适配逻辑
 - **生产层自建**：内容调性和生产模板是项目核心差异化，须自主实现
 - **层间解耦**：各层通过明确接口通信，不跨层直接调用
+- **解耦落地载体**：共享数据模型（如 `ContentItem`、`PublishTask` 的 pydantic schema）与层间接口协议（Protocol/ABC）统一定义在 `src/common/`
+- **配置统一加载**：所有配置读取统一走 `src/common/config.py`（pydantic-settings），各层不得自行 dotenv
+- **开源复用方式**：发布层开源项目以 vendor 方式置于 `src/publishing/vendors/`（或可 pip 安装时作为依赖引入），不使用 git submodule
 
 ---
 
