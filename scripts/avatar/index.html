@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>body{margin:0;background:#222}canvas{display:block}</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.164.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.0/examples/jsm/",
+    "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@2/lib/three-vrm.module.min.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="status">loading</div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+const W = 540, H = 960, DURATION = 8; // 秒
+const status = (s) => document.getElementById('status').textContent = s;
+
+const mixamoVRMRigMap = {
+  mixamorigHips: 'hips', mixamorigSpine: 'spine', mixamorigSpine1: 'chest',
+  mixamorigSpine2: 'upperChest', mixamorigNeck: 'neck', mixamorigHead: 'head',
+  mixamorigLeftShoulder: 'leftShoulder', mixamorigLeftArm: 'leftUpperArm',
+  mixamorigLeftForeArm: 'leftLowerArm', mixamorigLeftHand: 'leftHand',
+  mixamorigLeftHandThumb1: 'leftThumbMetacarpal', mixamorigLeftHandThumb2: 'leftThumbProximal',
+  mixamorigLeftHandThumb3: 'leftThumbDistal', mixamorigLeftHandIndex1: 'leftIndexProximal',
+  mixamorigLeftHandIndex2: 'leftIndexIntermediate', mixamorigLeftHandIndex3: 'leftIndexDistal',
+  mixamorigLeftHandMiddle1: 'leftMiddleProximal', mixamorigLeftHandMiddle2: 'leftMiddleIntermediate',
+  mixamorigLeftHandMiddle3: 'leftMiddleDistal', mixamorigLeftHandRing1: 'leftRingProximal',
+  mixamorigLeftHandRing2: 'leftRingIntermediate', mixamorigLeftHandRing3: 'leftRingDistal',
+  mixamorigLeftHandPinky1: 'leftLittleProximal', mixamorigLeftHandPinky2: 'leftLittleIntermediate',
+  mixamorigLeftHandPinky3: 'leftLittleDistal', mixamorigRightShoulder: 'rightShoulder',
+  mixamorigRightArm: 'rightUpperArm', mixamorigRightForeArm: 'rightLowerArm',
+  mixamorigRightHand: 'rightHand', mixamorigRightHandPinky1: 'rightLittleProximal',
+  mixamorigRightHandPinky2: 'rightLittleIntermediate', mixamorigRightHandPinky3: 'rightLittleDistal',
+  mixamorigRightHandRing1: 'rightRingProximal', mixamorigRightHandRing2: 'rightRingIntermediate',
+  mixamorigRightHandRing3: 'rightRingDistal', mixamorigRightHandMiddle1: 'rightMiddleProximal',
+  mixamorigRightHandMiddle2: 'rightMiddleIntermediate', mixamorigRightHandMiddle3: 'rightMiddleDistal',
+  mixamorigRightHandIndex1: 'rightIndexProximal', mixamorigRightHandIndex2: 'rightIndexIntermediate',
+  mixamorigRightHandIndex3: 'rightIndexDistal', mixamorigRightHandThumb1: 'rightThumbMetacarpal',
+  mixamorigRightHandThumb2: 'rightThumbProximal', mixamorigRightHandThumb3: 'rightThumbDistal',
+  mixamorigLeftUpLeg: 'leftUpperLeg', mixamorigLeftLeg: 'leftLowerLeg',
+  mixamorigLeftFoot: 'leftFoot', mixamorigLeftToeBase: 'leftToes',
+  mixamorigRightUpLeg: 'rightUpperLeg', mixamorigRightLeg: 'rightLowerLeg',
+  mixamorigRightFoot: 'rightFoot', mixamorigRightToeBase: 'rightToes',
+};
+
+function loadMixamoAnimation(asset, vrm) {
+  let clip = THREE.AnimationClip.findByName(asset.animations, 'mixamo.com') || asset.animations[0];
+  const tracks = [];
+  const restRotationInverse = new THREE.Quaternion();
+  const parentRestWorldRotation = new THREE.Quaternion();
+  const _quatA = new THREE.Quaternion();
+  const _vec3 = new THREE.Vector3();
+
+  const motionHips = asset.getObjectByName('mixamorigHips');
+  const hipsY = motionHips.position.y;
+  const vrmHipsY = vrm.humanoid.getNormalizedBoneNode('hips').getWorldPosition(_vec3).y;
+  const vrmRootY = vrm.scene.getWorldPosition(_vec3).y;
+  const hipsHeight = Math.abs(vrmHipsY - vrmRootY);
+  const scale = hipsHeight / hipsY;
+
+  clip.tracks.forEach((track) => {
+    const [mixamoRigName, propertyName] = track.name.split('.');
+    const vrmBoneName = mixamoVRMRigMap[mixamoRigName];
+    const vrmNodeName = vrm.humanoid.getNormalizedBoneNode(vrmBoneName)?.name;
+    const mixamoRigNode = asset.getObjectByName(mixamoRigName);
+    if (vrmNodeName == null) return;
+    mixamoRigNode.getWorldQuaternion(restRotationInverse).invert();
+    mixamoRigNode.parent.getWorldQuaternion(parentRestWorldRotation);
+    if (track instanceof THREE.QuaternionKeyframeTrack) {
+      for (let i = 0; i < track.values.length; i += 4) {
+        _quatA.fromArray(track.values, i);
+        _quatA.premultiply(parentRestWorldRotation).multiply(restRotationInverse);
+        _quatA.toArray(track.values, i);
+      }
+      const values = Array.from(track.values).map((v, i) =>
+        vrm.meta?.metaVersion === '0' && i % 2 === 0 ? -v : v);
+      tracks.push(new THREE.QuaternionKeyframeTrack(
+        `${vrmNodeName}.quaternion`, track.times, values));
+    } else if (track instanceof THREE.VectorKeyframeTrack) {
+      const values = Array.from(track.values).map((v, i) =>
+        (vrm.meta?.metaVersion === '0' && i % 3 !== 1 ? -v : v) * scale);
+      tracks.push(new THREE.VectorKeyframeTrack(`${vrmNodeName}.position`, track.times, values));
+    }
+  });
+  return new THREE.AnimationClip('vrmAnimation', clip.duration, tracks);
+}
+
+async function main() {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setSize(W, H);
+  renderer.setPixelRatio(1);
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x00ff00); // 绿幕
+
+  const camera = new THREE.PerspectiveCamera(30, W / H, 0.1, 20);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 1.1));
+  const dir = new THREE.DirectionalLight(0xffffff, 1.6);
+  dir.position.set(1, 2, 2);
+  scene.add(dir);
+
+  status('loading vrm');
+  const gltfLoader = new GLTFLoader();
+  gltfLoader.register((parser) => new VRMLoaderPlugin(parser));
+  const gltf = await gltfLoader.loadAsync('host-avatar.vrm');
+  const vrm = gltf.userData.vrm;
+  VRMUtils.removeUnnecessaryJoints(gltf.scene);
+  vrm.scene.rotation.y = THREE.MathUtils.degToRad(30); // 绕 Y 轴逆时针微侧身
+  scene.add(vrm.scene);
+
+  status('loading fbx');
+  const fbx = await new FBXLoader().loadAsync('Sitting.fbx');
+  const clip = loadMixamoAnimation(fbx, vrm);
+  const mixer = new THREE.AnimationMixer(vrm.scene);
+  mixer.clipAction(clip).play();
+
+  // 预跑一帧，然后按包围盒取景
+  mixer.update(0.05); vrm.update(0.05);
+  vrm.scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(vrm.scene);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const dist = (size.y / 2) / Math.tan((30 * Math.PI / 180) / 2) * 1.25;
+  camera.position.set(center.x, center.y + size.y * 0.05, center.z + dist);
+  camera.lookAt(center.x, center.y, center.z);
+
+  status('recording');
+  const stream = renderer.domElement.captureStream(30);
+  const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9', videoBitsPerSecond: 8_000_000 });
+  const chunks = [];
+  recorder.ondataavailable = (e) => chunks.push(e.data);
+  const done = new Promise((res) => recorder.onstop = res);
+  recorder.start();
+
+  const clock = new THREE.Clock();
+  let elapsed = 0;
+  function loop() {
+    const dt = clock.getDelta();
+    elapsed += dt;
+    mixer.update(dt);
+    vrm.update(dt);
+    renderer.render(scene, camera);
+    if (elapsed < DURATION) requestAnimationFrame(loop);
+    else recorder.stop();
+  }
+  loop();
+
+  await done;
+  status('uploading');
+  const blob = new Blob(chunks, { type: 'video/webm' });
+  await fetch('/upload', { method: 'POST', body: blob });
+  status('done');
+}
+main().catch((e) => { status('ERROR: ' + e.message); console.error(e); });
+</script>
+</body>
+</html>
