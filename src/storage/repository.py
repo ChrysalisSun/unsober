@@ -99,6 +99,18 @@ def save_publish_task(session: Session, task: PublishTask) -> None:
     )
 
 
+def update_publish_task(session: Session, task: PublishTask) -> bool:
+    record = session.get(PublishTaskRecord, task.id)
+    if record is None:
+        return False
+    record.status = task.status
+    record.scheduled_at = task.scheduled_at
+    record.retry_count = task.retry_count
+    record.result_url = task.result_url
+    record.error = task.error
+    return True
+
+
 def list_tasks_by_status(session: Session, status: PublishStatus) -> list[PublishTask]:
     records = session.scalars(
         select(PublishTaskRecord).where(PublishTaskRecord.status == status)

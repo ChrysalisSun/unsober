@@ -12,6 +12,7 @@ dependencies = [
     "python-dotenv",
     "sqlalchemy",
     "apscheduler",
+    "httpx",
 ]
 
 [project.optional-dependencies]
@@ -32,6 +33,10 @@ select = ["E", "F", "I", "N", "UP"]
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = "apscheduler.*"
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
